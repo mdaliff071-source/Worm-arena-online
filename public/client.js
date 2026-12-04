@@ -1,9 +1,9 @@
 (() => {
 const $=id=>document.getElementById(id), canvas=$("game"), ctx=canvas.getContext("2d"), map=$("map").getContext("2d");
 const skins=[{name:"Ocean",a:"#18c7d5",b:"#d9ffff"},{name:"Sunset",a:"#ff665b",b:"#ffe0b0"},{name:"Violet",a:"#a66cff",b:"#f5d8ff"},{name:"Lime",a:"#9be34d",b:"#efffc9"},{name:"Snow",a:"#f5f7fb",b:"#cbd8e7"}];
-let skin=0, socket=null, playerId=null, state={players:[],foods:[],online:0}, playing=false, pointer=null, mouse={x:0,y:0}, boost=false, lastFrame=0, camera={x:0,y:0}, local={x:5000,y:5000,angle:0,score:0,segments:[],name:"Player"};
+let skin=0, socket=null, playerId=null, state={players:[],foods:[],online:0}, playing=false, pointer=null, joyOrigin=null, boost=false, lastFrame=0, lastInputAt=0, camera={x:0,y:0}, local={x:5000,y:5000,angle:0,score:0,segments:[],name:"Player"};
 const WORLD=10000;
-function resize(){canvas.width=Math.max(1,Math.floor(innerWidth*devicePixelRatio));canvas.height=Math.max(1,Math.floor(innerHeight*devicePixelRatio));ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+function resize(){const dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.max(1,Math.floor(innerWidth*dpr));canvas.height=Math.max(1,Math.floor(innerHeight*dpr));ctx.setTransform(dpr,0,0,dpr,0,0)}
 addEventListener("resize",resize);resize();
 function loadSettings(){try{let s=JSON.parse(localStorage.wormSettings||"{}");$("quality").value=s.quality||"high";$("joySize").value=s.joySize||110;$("sensitivity").value=s.sensitivity||100;$("sound").value=s.sound??35}catch{}}
 function saveSettings(){localStorage.wormSettings=JSON.stringify({quality:$("quality").value,joySize:$("joySize").value,sensitivity:$("sensitivity").value,sound:$("sound").value})}
@@ -28,13 +28,14 @@ function connect(){
 }
 function start(){local.name=$("nickname").value.trim()||"Player";$("profileName").textContent=local.name;connect()}
 $("play").onclick=start;$("again").onclick=()=>{if(socket)socket.close();playing=false;start()};$("backMenu").onclick=()=>{if(socket)socket.close();playing=false;$("gameOver").classList.add("hidden");$("menu").classList.remove("hidden")};$("exit").onclick=()=>{if(socket)socket.close();playing=false;$("gameHud").classList.add("hidden");$("menu").classList.remove("hidden")};
-function sendInput(){if(socket&&socket.readyState===1&&playerId)socket.send(JSON.stringify({type:"input",angle:local.angle,boost}))}
-function aim(clientX,clientY){let r=canvas.getBoundingClientRect(),x=clientX-r.left-r.width/2,y=clientY-r.top-r.height/2;let sens=Number($("sensitivity").value)/100;local.angle=Math.atan2(y,x)*sens+(1-sens)*local.angle;sendInput()}
-canvas.addEventListener("pointerdown",e=>{if(!playing||e.pointerType==="mouse")return;pointer=e.pointerId;canvas.setPointerCapture(pointer);let joy=$("joystick");joy.classList.remove("hidden");joy.style.left=e.clientX+"px";joy.style.top=e.clientY+"px";aim(e.clientX,e.clientY)});
-canvas.addEventListener("pointermove",e=>{if(pointer===e.pointerId)aim(e.clientX,e.clientY)});
-canvas.addEventListener("pointerup",e=>{if(pointer===e.pointerId){pointer=null;$("joystick").classList.add("hidden")}});
-canvas.addEventListener("pointercancel",()=>{pointer=null;$("joystick").classList.add("hidden")});
-canvas.addEventListener("mousemove",e=>{if(playing){let r=canvas.getBoundingClientRect();local.angle=Math.atan2(e.clientY-r.height/2,e.clientX-r.width/2);sendInput()}});
+function sendInput(force=false){const now=performance.now();if(!force&&now-lastInputAt<45)return;lastInputAt=now;if(socket&&socket.readyState===1&&playerId)socket.send(JSON.stringify({type:"input",angle:local.angle,boost}))}
+function steerFromDelta(dx,dy){if(Math.hypot(dx,dy)<5)return;const sens=Number($("sensitivity").value)/100;const target=Math.atan2(dy,dx);let diff=Math.atan2(Math.sin(target-local.angle),Math.cos(target-local.angle));local.angle+=diff*Math.max(.25,Math.min(1,sens));sendInput()}
+function moveJoystick(clientX,clientY){if(!joyOrigin)return;const dx=clientX-joyOrigin.x,dy=clientY-joyOrigin.y,radius=42,len=Math.hypot(dx,dy)||1,k=Math.min(1,radius/len);const thumb=$("joystick").querySelector(".joy-thumb");thumb.style.transform=`translate(${dx*k}px,${dy*k}px)`;steerFromDelta(dx,dy)}
+canvas.addEventListener("pointerdown",e=>{if(!playing||e.pointerType==="mouse")return;e.preventDefault();pointer=e.pointerId;canvas.setPointerCapture(pointer);joyOrigin={x:e.clientX,y:e.clientY};const joy=$("joystick");joy.classList.remove("hidden");joy.style.left=e.clientX+"px";joy.style.top=e.clientY+"px";moveJoystick(e.clientX,e.clientY)});
+canvas.addEventListener("pointermove",e=>{if(pointer===e.pointerId){e.preventDefault();moveJoystick(e.clientX,e.clientY)}});
+function endJoystick(e){if(pointer===e.pointerId){pointer=null;joyOrigin=null;$("joystick").classList.add("hidden");$("joystick").querySelector(".joy-thumb").style.transform="translate(0,0)"}}
+canvas.addEventListener("pointerup",endJoystick);canvas.addEventListener("pointercancel",endJoystick);
+canvas.addEventListener("mousemove",e=>{if(playing){let r=canvas.getBoundingClientRect();steerFromDelta(e.clientX-r.width/2,e.clientY-r.height/2)}});
 addEventListener("keydown",e=>{if(e.code==="Space"&&playing){e.preventDefault();boost=true;sendInput()}});addEventListener("keyup",e=>{if(e.code==="Space"){boost=false;sendInput()}});
 $("boost").onpointerdown=e=>{e.preventDefault();boost=true;sendInput()};["pointerup","pointercancel","pointerleave"].forEach(ev=>$("boost").addEventListener(ev,()=>{boost=false;sendInput()}));
 function roundedPath(points){ctx.beginPath();for(let i=0;i<points.length;i++){let p=points[i];if(!i)ctx.moveTo(p.x,p.y);else{let prev=points[i-1];ctx.quadraticCurveTo(prev.x,prev.y,(prev.x+p.x)/2,(prev.y+p.y)/2)}}}
@@ -42,7 +43,7 @@ function drawWorm(p){let pts=(p.segments||[]).map(v=>({x:v.x-camera.x+innerWidth
  ctx.save();ctx.lineCap="round";ctx.lineJoin="round";roundedPath(pts);ctx.strokeStyle=s.a;ctx.lineWidth=radius*2;ctx.shadowColor=s.a;ctx.shadowBlur=p.boost?18:7;ctx.stroke();ctx.shadowBlur=0;roundedPath(pts);ctx.strokeStyle=s.b;ctx.lineWidth=radius*.35;ctx.setLineDash([radius*.7,radius*.8]);ctx.stroke();ctx.setLineDash([]);
  let head=pts[0],a=p.angle||0;ctx.translate(head.x,head.y);ctx.rotate(a);ctx.fillStyle=s.a;ctx.beginPath();ctx.ellipse(0,0,radius*1.1,radius*.95,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#fff";for(let side of [-1,1]){ctx.beginPath();ctx.ellipse(radius*.25,side*radius*.48,radius*.42,radius*.48,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#18202a";ctx.beginPath();ctx.arc(radius*.38,side*radius*.48,radius*.19,0,Math.PI*2);ctx.fill();ctx.fillStyle="#fff"}ctx.restore()
 }
-function drawFood(f){let x=f.x-camera.x+innerWidth/2,y=f.y-camera.y+innerHeight/2;ctx.save();ctx.shadowColor=f.color;ctx.shadowBlur=9;ctx.fillStyle=f.color;ctx.beginPath();ctx.arc(x,y,Math.max(3,Math.min(8,3+f.value/15)),0,Math.PI*2);ctx.fill();ctx.restore()}
+function drawFood(f){let x=f.x-camera.x+innerWidth/2,y=f.y-camera.y+innerHeight/2;if(x<-12||y<-12||x>innerWidth+12||y>innerHeight+12)return;ctx.fillStyle=f.color;ctx.beginPath();ctx.arc(x,y,Math.max(3,Math.min(7,3+f.value/18)),0,Math.PI*2);ctx.fill()}
 function drawMap(){let w=150,h=150;map.clearRect(0,0,w,h);map.fillStyle="#09121d";map.fillRect(0,0,w,h);map.strokeStyle="#273c4b";map.beginPath();map.arc(75,75,69,0,Math.PI*2);map.stroke();for(let p of state.players||[]){let x=p.x/WORLD*w,y=p.y/WORLD*h;map.fillStyle=p.id===playerId?"#fff":"#43dce3";map.beginPath();map.arc(x,y,p.id===playerId?4:Math.max(2,Math.min(6,2+Math.sqrt(p.score||0)/15)),0,Math.PI*2);map.fill()}}
 function render(t){let dt=Math.min(.04,(t-lastFrame)/1000||0);lastFrame=t;ctx.clearRect(0,0,innerWidth,innerHeight);ctx.fillStyle="#171c27";ctx.fillRect(0,0,innerWidth,innerHeight);
  let cell=48,ox=(-camera.x+innerWidth/2)%cell,oy=(-camera.y+innerHeight/2)%cell;ctx.strokeStyle="#39434b";ctx.lineWidth=1;for(let y=oy-60;y<innerHeight+60;y+=cell*.866){for(let x=ox-60;x<innerWidth+60;x+=cell){let xx=x+((Math.round((y-oy)/(cell*.866))%2)*cell/2);ctx.beginPath();for(let i=0;i<6;i++){let a=Math.PI/3*i;let px=xx+Math.cos(a)*cell/2,py=y+Math.sin(a)*cell/2;if(!i)ctx.moveTo(px,py);else ctx.lineTo(px,py)}ctx.closePath();ctx.stroke()}}
