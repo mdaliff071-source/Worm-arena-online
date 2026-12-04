@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#11151d">
+<title>Worm Arena Online</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="gameShell">
+  <canvas id="game"></canvas>
+  <section id="menu" class="overlay">
+    <div class="menu-card">
+      <div class="brand"><span class="brand-dot">●</span> WORM <b>ARENA</b><small>ONLINE</small></div>
+      <div class="menu-grid">
+        <div class="menu-left">
+          <div class="profile">
+            <div class="avatar" id="avatar">🐛</div>
+            <div><strong id="profileName">Player</strong><small>Level 1 · New explorer</small></div>
+          </div>
+          <label>Nickname<input id="nickname" maxlength="18" value="Player"></label>
+          <div class="skin-row"><button id="skinPrev" aria-label="Previous skin">‹</button><div><div id="skinPreview" class="skin-preview"></div><small id="skinName">Ocean</small></div><button id="skinNext" aria-label="Next skin">›</button></div>
+          <label>Server region<select id="region"><option value="asia">Asia</option><option value="europe">Europe</option><option value="middle-east">Middle East</option><option value="north-america">North America</option><option value="south-america">South America</option></select></label>
+          <div class="server-status"><span id="statusDot"></span><span id="serverStatus">Not connected</span><small id="serverPlayers">0 online</small></div>
+          <button id="play" class="primary">PLAY</button>
+          <div class="menu-actions"><button id="leaders">LEADERS</button><button id="settings">SETTINGS</button><button id="fullscreen">FULL SCREEN</button></div>
+        </div>
+        <aside class="about"><h2>Worm Arena Online</h2><p>Explore the arena, collect glowing food, grow your worm and climb the live leaderboard.</p><p class="hint">Mobile: touch and drag anywhere to steer. Hold BOOST to speed up.<br>PC: move your mouse to steer. Hold SPACE to boost.</p><div id="menuMessage">Connect to a deployed server to play with other people.</div></aside>
+      </div>
+    </div>
+  </section>
+  <section id="settingsPanel" class="dialog hidden"><div class="dialog-card"><h2>Settings</h2><label>Graphics<select id="quality"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label>Joystick size <input id="joySize" type="range" min="70" max="150" value="110"></label><label>Joystick sensitivity <input id="sensitivity" type="range" min="50" max="150" value="100"></label><label>Sound <input id="sound" type="range" min="0" max="100" value="35"></label><div class="dialog-actions"><button id="closeSettings">CLOSE</button></div></div></section>
+  <section id="gameHud" class="hidden">
+    <div class="minimap"><canvas id="map" width="150" height="150"></canvas></div>
+    <div class="multiplier"><span id="m2">×2</span><span id="m5">×5</span><span id="m10">×10</span></div>
+    <div class="leaderboard"><strong>TOP 10</strong><ol id="leaderList"></ol><small id="onlineCount">0 online</small></div>
+    <div class="score"><span>SCORE</span><b id="score">0</b></div>
+    <button id="boost" class="boost">BOOST</button>
+    <button id="exit" class="exit">✕</button>
+  </section>
+  <section id="gameOver" class="overlay hidden"><div class="dialog-card"><h2>Worm down!</h2><p>Your score: <b id="finalScore">0</b></p><button id="again" class="primary">PLAY AGAIN</button><button id="backMenu">MAIN MENU</button></div></section>
+  <div id="joystick" class="joystick hidden"><div class="joy-thumb"></div></div>
+</main>
+<script src="/server-config.js"></script>
+<script src="/client.js"></script>
+</body></html>
