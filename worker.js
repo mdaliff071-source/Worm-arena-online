@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
 const WORLD = 10000;
-const FOOD_TARGET = 320;
+const FOOD_TARGET = 360;
+const FOOD_RADIUS = 1050;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const rand=(a,b)=>a+Math.random()*(b-a);
 const colors=["#ffb347","#ff6b8a","#57d7e8","#b7ef56","#bd8cff","#ffe36e","#ff8b4b"];
@@ -23,12 +24,32 @@ export default {
 export class GameRoom extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.env=env;this.players=new Map();this.foods=[];this.lastTick=Date.now();this.lastBroadcast=0;this.timer=null;this.seedFood()}
   seedFood(){while(this.foods.length<FOOD_TARGET)this.foods.push(this.newFood())}
-  newFood(){return {id:crypto.randomUUID(),x:rand(150,WORLD-150),y:rand(150,WORLD-150),value:Math.floor(rand(20,51)),color:colors[Math.floor(Math.random()*colors.length)]}}
+  newFood(center=null){
+    // Keep food around active worms; when the room is empty, seed across the arena.
+    const x=center?clamp(center.x+rand(-FOOD_RADIUS,FOOD_RADIUS),150,WORLD-150):rand(150,WORLD-150);
+    const y=center?clamp(center.y+rand(-FOOD_RADIUS,FOOD_RADIUS),150,WORLD-150):rand(150,WORLD-150);
+    return {id:crypto.randomUUID(),x,y,value:Math.floor(rand(20,51)),color:colors[Math.floor(Math.random()*colors.length)]};
+  }
+  spawnFoodNear(center,count=1){
+    for(let i=0;i<count&&this.foods.length<FOOD_TARGET+100;i++)this.foods.push(this.newFood(center));
+  }
+  dropPlayerFood(p){
+    const body=p.segments||[];
+    const count=Math.min(80,Math.max(12,Math.floor((p.score||0)/30)+12));
+    for(let i=0;i<count&&this.foods.length<FOOD_TARGET+120;i++){
+      const seg=body[Math.min(body.length-1,Math.floor(i*Math.max(1,body.length-1)/Math.max(1,count-1)))]||p;
+      const center={x:seg.x+rand(-65,65),y:seg.y+rand(-65,65)};
+      this.foods.push(this.newFood(center));
+    }
+  }
   async fetch(request){
     const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();
     const id=crypto.randomUUID(),url=new URL(request.url);
     const player={id,name:"Player",skin:"Ocean",x:rand(1000,9000),y:rand(1000,9000),angle:0,score:0,boost:false,segments:[],socket:server,lastInput:0};
     player.segments=Array.from({length:18},(_,i)=>({x:player.x-i*10,y:player.y}));
+    // On the first join, put the food field around the spawn instead of far away.
+    if(this.players.size===0){this.foods=[];for(let i=0;i<FOOD_TARGET;i++)this.foods.push(this.newFood(player))}
+    else this.spawnFoodNear(player,45);
     this.players.set(id,player);
     server.send(JSON.stringify({type:"welcome",id,player:this.publicPlayer(player)}));
     server.addEventListener("message",ev=>this.message(id,ev.data));
@@ -48,10 +69,10 @@ export class GameRoom extends DurableObject {
     for(const p of this.players.values()){
       const speed=p.boost?250:155,old={x:p.x,y:p.y};p.x=clamp(p.x+Math.cos(p.angle)*speed*dt,20,WORLD-20);p.y=clamp(p.y+Math.sin(p.angle)*speed*dt,20,WORLD-20);
       p.segments.unshift({x:p.x,y:p.y});let target=18+Math.floor(p.score/35);if(p.segments.length>target)p.segments.length=target;
-      for(let i=this.foods.length-1;i>=0;i--){let f=this.foods[i];if((f.x-p.x)**2+(f.y-p.y)**2<27**2){p.score+=f.value;this.foods.splice(i,1);this.foods.push(this.newFood())}}
+      for(let i=this.foods.length-1;i>=0;i--){let f=this.foods[i];if((f.x-p.x)**2+(f.y-p.y)**2<27**2){p.score+=f.value;this.foods.splice(i,1);const nearby=[...this.players.values()];const anchor=nearby.length?nearby[Math.floor(Math.random()*nearby.length)]:null;this.foods.push(this.newFood(anchor))}}
       // Server-side head-to-body collision. The owning worm's first few segments are ignored.
       let dead=false;for(const other of this.players.values()){if(other.id===p.id)continue;for(let j=5;j<other.segments.length;j++){let s=other.segments[j];if((s.x-p.x)**2+(s.y-p.y)**2<18**2){dead=true;break}}if(dead)break}
-      if(dead){try{p.socket.send(JSON.stringify({type:"dead",score:p.score}))}catch{};try{p.socket.close()}catch{};this.players.delete(p.id)}
+      if(dead){this.dropPlayerFood(p);try{p.socket.send(JSON.stringify({type:"dead",score:p.score}))}catch{};try{p.socket.close()}catch{};this.players.delete(p.id)}
     }
     // Simulate at 20 Hz, but send snapshots at 10 Hz to reduce mobile network and CPU load.
     if(now-this.lastBroadcast>=100){this.lastBroadcast=now;this.broadcast()}
