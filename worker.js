@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const WORLD = 10000;
-const FOOD_TARGET = 900;
+const FOOD_TARGET = 320;
 const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
 const rand=(a,b)=>a+Math.random()*(b-a);
 const colors=["#ffb347","#ff6b8a","#57d7e8","#b7ef56","#bd8cff","#ffe36e","#ff8b4b"];
@@ -21,7 +21,7 @@ export default {
 };
 
 export class GameRoom extends DurableObject {
-  constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.env=env;this.players=new Map();this.foods=[];this.lastTick=Date.now();this.timer=null;this.seedFood()}
+  constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.env=env;this.players=new Map();this.foods=[];this.lastTick=Date.now();this.lastBroadcast=0;this.timer=null;this.seedFood()}
   seedFood(){while(this.foods.length<FOOD_TARGET)this.foods.push(this.newFood())}
   newFood(){return {id:crypto.randomUUID(),x:rand(150,WORLD-150),y:rand(150,WORLD-150),value:Math.floor(rand(20,51)),color:colors[Math.floor(Math.random()*colors.length)]}}
   async fetch(request){
@@ -53,7 +53,8 @@ export class GameRoom extends DurableObject {
       let dead=false;for(const other of this.players.values()){if(other.id===p.id)continue;for(let j=5;j<other.segments.length;j++){let s=other.segments[j];if((s.x-p.x)**2+(s.y-p.y)**2<18**2){dead=true;break}}if(dead)break}
       if(dead){try{p.socket.send(JSON.stringify({type:"dead",score:p.score}))}catch{};try{p.socket.close()}catch{};this.players.delete(p.id)}
     }
-    this.broadcast();
+    // Simulate at 20 Hz, but send snapshots at 10 Hz to reduce mobile network and CPU load.
+    if(now-this.lastBroadcast>=100){this.lastBroadcast=now;this.broadcast()}
     if(this.players.size===0){clearInterval(this.timer);this.timer=null}
   }
   broadcast(){const players=[...this.players.values()].map(p=>this.publicPlayer(p));const msg=JSON.stringify({type:"state",state:{players,foods:this.foods,online:players.length}});for(const p of this.players.values()){try{p.socket.send(msg)}catch{this.players.delete(p.id)}}}
