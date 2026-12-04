@@ -1,7 +1,5 @@
-// Configure only endpoints that have actually been deployed.
-// Example: window.WORM_SERVER_ENDPOINTS = { asia: "wss://your-worker.example.workers.dev/ws" };
 window.WORM_SERVER_ENDPOINTS = {
-  asia: "",
+  asia: "wss://wormnova-arena.mdaliff071.workers.dev/ws",
   europe: "",
   "middle-east": "",
   "north-america": "",
